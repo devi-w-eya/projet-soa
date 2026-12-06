@@ -55,4 +55,17 @@ class PosEndpointIntegrationTest {
                 .isInstanceOfSatisfying(SoapFaultClientException.class,
                         ex -> assertThat(ex.getFaultCode().getLocalPart()).isEqualTo("RESTAURANT_NOT_FOUND"));
     }
+    @Test
+    void getMenu_unknownRestaurant_returnsSoapFaultRestaurantNotFound() {
+        assertThatThrownBy(() -> client.getMenu("nope"))
+                .isInstanceOfSatisfying(SoapFaultClientException.class,
+                        ex -> assertThat(ex.getFaultCode().getLocalPart()).isEqualTo("RESTAURANT_NOT_FOUND"));
+    }
+
+    @Test
+    void checkStock_unknownRestaurant_returnsSoapFaultRestaurantNotFound() {
+        assertThatThrownBy(() -> client.checkStock("nope", List.of(new ItemLine(MARGHERITA, 1))))
+                .isInstanceOfSatisfying(SoapFaultClientException.class,
+                        ex -> assertThat(ex.getFaultCode().getLocalPart()).isEqualTo("RESTAURANT_NOT_FOUND"));
+    }
 }
