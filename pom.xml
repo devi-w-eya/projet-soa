@@ -42,6 +42,8 @@
     <modules>
         <module>contracts/grpc</module>
         <module>services/matching-service</module>
+        <module>services/notification-service</module>
+        <module>services/catalogue-service</module>
     </modules>
 
 </project>

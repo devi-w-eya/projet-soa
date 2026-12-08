@@ -1,0 +1,8 @@
+com\fooddelivery\notification_service\controller\NotificationController.class
+com\fooddelivery\notification_service\service\NotificationService.class
+com\fooddelivery\notification_service\NotificationServiceApplication.class
+com\fooddelivery\notification_service\model\Notification.class
+com\fooddelivery\notification_service\repository\NotificationRepository.class
+com\fooddelivery\notification_service\controller\NotificationController$NotificationRequest.class
+com\fooddelivery\notification_service\model\Notification$Channel.class
+com\fooddelivery\notification_service\model\Notification$Status.class

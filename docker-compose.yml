@@ -6,6 +6,7 @@ services:
       POSTGRES_PASSWORD: postgres
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./db-init:/docker-entrypoint-initdb.d
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
@@ -21,12 +22,19 @@ services:
     # TODO (Person A): add ports
 
   catalogue-service:
-    build: ./services/catalogue-service
+    build:
+      context: .
+      dockerfile: services/catalogue-service/Dockerfile
     depends_on:
       postgres:
         condition: service_healthy
+    ports:
+      - "8082:8082"
     env_file: .env
-    # TODO (Person B): add ports
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: catalogue_db
 
   order-service:
     build: ./services/order-service
@@ -51,9 +59,12 @@ services:
     # TODO (Person C): add ports
 
   notification-service:
-    build: ./services/notification-service
+    build:
+      context: .
+      dockerfile: services/notification-service/Dockerfile
+    ports:
+      - "8085:8085"
     env_file: .env
-    # TODO (Person B): add ports
 
   soap-service:
     build: ./services/soap-service
@@ -61,10 +72,12 @@ services:
     # TODO (Person A): add ports
 
   matching-service:
-    build: ./services/matching-service
+    build:
+      context: .
+      dockerfile: services/matching-service/Dockerfile
     ports:
       - "9090:9090"
-      - "8082:8082"
+      - "8086:8086"
     env_file: .env
 
   gateway:
