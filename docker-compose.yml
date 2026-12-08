@@ -4,13 +4,14 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
       timeout: 5s
-      retries: 5
 
   auth-service:
     build: ./services/auth-service
@@ -33,49 +34,28 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      soap-service:
-        condition: service_started
-      matching-service:
-        condition: service_started
-      notification-service:
-        condition: service_started
-    env_file: .env
-    # TODO (Person C): add ports
-
-  payment-service:
-    build: ./services/payment-service
-    depends_on:
-      postgres:
-        condition: service_healthy
-    env_file: .env
-    # TODO (Person C): add ports
-
-  notification-service:
-    build: ./services/notification-service
-    env_file: .env
-    # TODO (Person B): add ports
-
-  soap-service:
-    build: ./services/soap-service
-    env_file: .env
-    # TODO (Person A): add ports
-
-  matching-service:
-    build: ./services/matching-service
-    ports:
-      - "9090:9090"
-      - "8082:8082"
-    env_file: .env
 
   gateway:
-    build: ./services/gateway
-    depends_on:
-      - auth-service
-      - catalogue-service
-      - order-service
-      - payment-service
     ports:
       - "8080:8080"
+    environment:
+      SERVER_PORT: 8080
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required in .env}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL}
+      CATALOGUE_SERVICE_URL: ${CATALOGUE_SERVICE_URL}
+      ORDER_SERVICE_URL: ${ORDER_SERVICE_URL}
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL}
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      # add catalogue-service, order-service and payment-service here once their owners
+      # have added them to this file (a missing dependency makes Compose refuse to start)
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
 
 networks:
   default:
