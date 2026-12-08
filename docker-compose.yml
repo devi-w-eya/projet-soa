@@ -1,0 +1,85 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  auth-service:
+    build: ./services/auth-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    # TODO (Person A): add ports
+
+  catalogue-service:
+    build: ./services/catalogue-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    # TODO (Person B): add ports
+
+  order-service:
+    build: ./services/order-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      soap-service:
+        condition: service_started
+      matching-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+    env_file: .env
+    # TODO (Person C): add ports
+
+  payment-service:
+    build: ./services/payment-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    # TODO (Person C): add ports
+
+  notification-service:
+    build: ./services/notification-service
+    env_file: .env
+    # TODO (Person B): add ports
+
+  soap-service:
+    build: ./services/soap-service
+    env_file: .env
+    # TODO (Person A): add ports
+
+  matching-service:
+    build: ./services/matching-service
+    ports:
+      - "9090:9090"
+      - "8082:8082"
+    env_file: .env
+
+  gateway:
+    build: ./services/gateway
+    depends_on:
+      - auth-service
+      - catalogue-service
+      - order-service
+      - payment-service
+    ports:
+      - "8080:8080"
+
+networks:
+  default:
+    name: fooddelivery-net
+
+volumes:
+  pgdata: {}
