@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FoodDelivery — Order</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div id="nav"></div>
+
+<div class="page" style="max-width:700px;">
+  <a href="restaurants.html" class="muted">&larr; Back to restaurants</a>
+  <h1 style="margin-top:10px;">Order <span id="orderIdLabel"></span></h1>
+
+  <div id="loadError" class="error-box hidden"></div>
+
+  <div id="orderContent" class="hidden">
+    <div class="panel" style="margin-bottom:20px;">
+      <div class="flex-between">
+        <h2 style="margin:0;">Status</h2>
+        <span id="statusTag" class="tag"></span>
+      </div>
+      <p class="muted" id="orderMeta" style="margin-top:10px;"></p>
+    </div>
+
+    <!-- PAYMENT -->
+    <div class="panel" id="paymentPanel" style="margin-bottom:20px;">
+      <h2>Payment</h2>
+      <div id="paymentError" class="error-box hidden"></div>
+      <div id="paymentSuccess" class="success-box hidden"></div>
+      <div id="paymentForm">
+        <label for="payAmount">Amount (cents)</label>
+        <input type="number" id="payAmount" placeholder="e.g. 2500" />
+        <div class="btn-row">
+          <button id="payBtn">Pay with card</button>
+        </div>
+      </div>
+      <div id="paymentDone" class="hidden">
+        <p>Payment <span id="paymentStatusTag" class="tag"></span></p>
+        <div class="btn-row">
+          <button id="refundBtn" class="btn-danger">Refund</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- LIVE TRACKING -->
+    <div class="panel">
+      <h2><span class="track-dot" id="trackDot" style="display:none;"></span>Live tracking</h2>
+      <p class="muted" id="trackingHint">Tracking starts once your order is matched to a driver.</p>
+      <div id="trackingLog" style="font-family:monospace;font-size:0.85rem;max-height:220px;overflow-y:auto;"></div>
+    </div>
+
+    <!-- ADMIN STATUS CONTROLS -->
+    <div class="panel hidden" id="adminStatusPanel" style="margin-top:20px;">
+      <h2>Admin: update status</h2>
+      <div class="btn-row">
+        <button data-status="PICKED_UP" class="btn-secondary">Mark picked up</button>
+        <button data-status="DELIVERED" class="btn-secondary">Mark delivered</button>
+        <button data-status="CANCELLED" class="btn-danger">Cancel</button>
+      </div>
+    </div>
+
+    <div class="btn-row" style="margin-top:10px;">
+      <button id="cancelBtn" class="btn-danger hidden">Cancel my order</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  requireLogin();
+  renderNav("orders");
+
+  const params = new URLSearchParams(window.location.search);
+  const orderId = params.get("id");
+  document.getElementById("orderIdLabel").textContent = orderId ? `#${orderId}` : "";
+
+  let eventSource = null;
+
+  async function loadOrder() {
+    const loadError = document.getElementById("loadError");
+    clearError(loadError);
+    try {
+      const order = await apiFetch(`/api/v1/orders/${orderId}`);
+      renderOrder(order);
+      document.getElementById("orderContent").classList.remove("hidden");
+      maybeStartTracking(order.status);
+    } catch (err) {
+      showError(loadError, err);
+    }
+  }
+
+  function renderOrder(order) {
+    const statusTag = document.getElementById("statusTag");
+    statusTag.textContent = order.status;
+    statusTag.className = `tag tag-${order.status.toLowerCase()}`;
+
+    document.getElementById("orderMeta").textContent =
+      `Restaurant #${order.restaurantId} · Driver: ${order.driverId || "not assigned yet"} · ` +
+      (order.eta != null ? `ETA: ${order.eta} min` : "ETA: —") +
+      (order.createdAt ? ` · Placed ${new Date(order.createdAt).toLocaleString()}` : "");
+
+    // Payment amount placeholder — user enters it since the order total
+    // isn't echoed back by the order service response.
+    if (!document.getElementById("payAmount").value) {
+      document.getElementById("payAmount").value = "";
+    }
+
+    // Cancel button only for the owner, and only while cancellable.
+    const cancellable = order.status !== "DELIVERED" && order.status !== "CANCELLED";
+    const cancelBtn = document.getElementById("cancelBtn");
+    if (cancellable && Auth.getUserId()) {
+      cancelBtn.classList.remove("hidden");
+    } else {
+      cancelBtn.classList.add("hidden");
+    }
+
+    // Admin controls
+    if (Auth.isAdmin()) {
+      document.getElementById("adminStatusPanel").classList.remove("hidden");
+    }
+  }
+
+  function maybeStartTracking(status) {
+    const trackingHint = document.getElementById("trackingHint");
+    const trackDot = document.getElementById("trackDot");
+    if (eventSource) return;
+
+    if (status === "DELIVERED" || status === "CANCELLED") {
+      trackingHint.textContent = `Order ${status.toLowerCase()} — tracking has ended.`;
+      return;
+    }
+
+    trackingHint.textContent = "Connecting to live tracking…";
+    const token = Auth.getToken();
+    // EventSource can't send custom headers, so the token is passed as a
+    // query param; the gateway/order-service must accept it there for SSE.
+    eventSource = new EventSource(
+      `${API_BASE}/api/v1/orders/${orderId}/tracking?token=${encodeURIComponent(token || "")}`
+    );
+    const log = document.getElementById("trackingLog");
+
+    eventSource.onopen = () => {
+      trackDot.style.display = "inline-block";
+      trackingHint.textContent = "Live — receiving driver location updates.";
+    };
+    eventSource.onmessage = (e) => {
+      const time = new Date().toLocaleTimeString();
+      const line = document.createElement("div");
+      line.textContent = `[${time}] ${e.data}`;
+      log.prepend(line);
+    };
+    eventSource.onerror = () => {
+      trackDot.style.display = "none";
+      trackingHint.textContent =
+        "Tracking stream disconnected (order may not be matched yet, or the stream ended).";
+      eventSource.close();
+      eventSource = null;
+    };
+  }
+
+  // ---- Payment ----
+  document.getElementById("payBtn").addEventListener("click", async () => {
+    const errEl = document.getElementById("paymentError");
+    clearError(errEl);
+    const amount = parseInt(document.getElementById("payAmount").value, 10);
+    if (!amount || amount <= 0) {
+      showError(errEl, new Error("Enter a valid amount in cents."));
+      return;
+    }
+    try {
+      const payment = await apiFetch("/api/v1/payments", {
+        method: "POST",
+        body: JSON.stringify({ orderId, amount, method: "CARD" }),
+      });
+      document.getElementById("paymentForm").classList.add("hidden");
+      document.getElementById("paymentDone").classList.remove("hidden");
+      const tag = document.getElementById("paymentStatusTag");
+      tag.textContent = payment.status;
+      tag.className = `tag tag-${payment.status.toLowerCase()}`;
+      document.getElementById("paymentSuccess").textContent = "Payment successful.";
+      document.getElementById("paymentSuccess").classList.remove("hidden");
+    } catch (err) {
+      showError(errEl, err);
+    }
+  });
+
+  document.getElementById("refundBtn").addEventListener("click", async () => {
+    const errEl = document.getElementById("paymentError");
+    clearError(errEl);
+    try {
+      const refund = await apiFetch(`/api/v1/payments/${orderId}/refund`, { method: "POST" });
+      const tag = document.getElementById("paymentStatusTag");
+      tag.textContent = refund.status;
+      tag.className = `tag tag-${refund.status.toLowerCase()}`;
+    } catch (err) {
+      showError(errEl, err);
+    }
+  });
+
+  // ---- Cancel (owner) ----
+  document.getElementById("cancelBtn").addEventListener("click", async () => {
+    if (!confirm("Cancel this order?")) return;
+    try {
+      const updated = await apiFetch(`/api/v1/orders/${orderId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "CANCELLED" }),
+      });
+      renderOrder(updated);
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  // ---- Admin status updates ----
+  document.getElementById("adminStatusPanel").addEventListener("click", async (e) => {
+    const status = e.target.dataset.status;
+    if (!status) return;
+    try {
+      const updated = await apiFetch(`/api/v1/orders/${orderId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      renderOrder(updated);
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  if (!orderId) {
+    showError(document.getElementById("loadError"), new Error("No order id given."));
+  } else {
+    loadOrder();
+  }
+
+  window.addEventListener("beforeunload", () => {
+    if (eventSource) eventSource.close();
+  });
+</script>
+</body>
+</html>

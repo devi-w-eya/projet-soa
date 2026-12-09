@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FoodDelivery — Log in</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="center-page">
+  <h1 style="text-align:center">🍔 FoodDelivery</h1>
+  <p class="subtitle" style="text-align:center">Sign in to order, track and pay.</p>
+
+  <div class="panel">
+    <div class="auth-tabs">
+      <button id="tabLogin" class="active">Log in</button>
+      <button id="tabRegister">Register</button>
+    </div>
+
+    <!-- LOGIN FORM -->
+    <form id="loginForm">
+      <label for="loginEmail">Email</label>
+      <input type="email" id="loginEmail" required placeholder="you@example.com" />
+
+      <label for="loginPassword">Password</label>
+      <input type="password" id="loginPassword" required placeholder="••••••••" />
+
+      <div id="loginError" class="error-box hidden"></div>
+
+      <div class="btn-row">
+        <button type="submit" id="loginBtn">Log in</button>
+      </div>
+    </form>
+
+    <!-- REGISTER FORM -->
+    <form id="registerForm" class="hidden">
+      <label for="regName">Full name</label>
+      <input type="text" id="regName" required placeholder="Eya Harzallah" />
+
+      <label for="regEmail">Email</label>
+      <input type="email" id="regEmail" required placeholder="you@example.com" />
+
+      <label for="regPassword">Password</label>
+      <input type="password" id="regPassword" required minlength="8" placeholder="At least 8 characters" />
+
+      <div id="registerError" class="error-box hidden"></div>
+      <div id="registerSuccess" class="success-box hidden"></div>
+
+      <div class="btn-row">
+        <button type="submit" id="registerBtn">Create account</button>
+      </div>
+    </form>
+  </div>
+
+  <p class="muted" style="text-align:center; margin-top:18px;">
+    Admin accounts are seeded on the backend — log in with your admin email/password.
+  </p>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  // Already logged in? Skip straight to the app.
+  if (Auth.isLoggedIn()) {
+    window.location.href = "restaurants.html";
+  }
+
+  const tabLogin = document.getElementById("tabLogin");
+  const tabRegister = document.getElementById("tabRegister");
+  const loginForm = document.getElementById("loginForm");
+  const registerForm = document.getElementById("registerForm");
+
+  tabLogin.addEventListener("click", () => {
+    tabLogin.classList.add("active");
+    tabRegister.classList.remove("active");
+    loginForm.classList.remove("hidden");
+    registerForm.classList.add("hidden");
+  });
+  tabRegister.addEventListener("click", () => {
+    tabRegister.classList.add("active");
+    tabLogin.classList.remove("active");
+    registerForm.classList.remove("hidden");
+    loginForm.classList.add("hidden");
+  });
+
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById("loginError");
+    clearError(errEl);
+    const btn = document.getElementById("loginBtn");
+    btn.disabled = true;
+
+    const email = document.getElementById("loginEmail").value.trim();
+    const password = document.getElementById("loginPassword").value;
+
+    try {
+      const res = await apiFetch("/api/v1/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      // LoginResponse = { token, expiresIn }
+      const payload = decodeJwtPayload(res.token);
+      Auth.setSession({
+        token: res.token,
+        userId: payload ? payload.sub : null,
+        role: payload ? payload.role : null,
+        email,
+      });
+      window.location.href = "restaurants.html";
+    } catch (err) {
+      showError(errEl, err);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  registerForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById("registerError");
+    const okEl = document.getElementById("registerSuccess");
+    clearError(errEl);
+    okEl.classList.add("hidden");
+    const btn = document.getElementById("registerBtn");
+    btn.disabled = true;
+
+    const fullName = document.getElementById("regName").value.trim();
+    const email = document.getElementById("regEmail").value.trim();
+    const password = document.getElementById("regPassword").value;
+
+    try {
+      await apiFetch("/api/v1/auth/register", {
+        method: "POST",
+        body: JSON.stringify({ email, password, fullName }),
+      });
+      okEl.textContent = "Account created — you can log in now.";
+      okEl.classList.remove("hidden");
+      registerForm.reset();
+      setTimeout(() => tabLogin.click(), 900);
+    } catch (err) {
+      showError(errEl, err);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

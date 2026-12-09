@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FoodDelivery — Admin</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div id="nav"></div>
+
+<div class="page">
+  <h1>Admin — Catalogue</h1>
+  <p class="subtitle">Manage restaurants and their menu items.</p>
+
+  <div class="flex-between">
+    <h2 style="margin:0;">Restaurants</h2>
+    <button id="newRestaurantBtn">+ New restaurant</button>
+  </div>
+  <div id="adminError" class="error-box hidden" style="margin-top:10px;"></div>
+
+  <div id="restaurantTableWrap" style="margin-top:14px;">
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Name</th><th>Location</th><th></th></tr>
+      </thead>
+      <tbody id="restaurantTbody"></tbody>
+    </table>
+  </div>
+
+  <!-- MENU MANAGEMENT -->
+  <div id="menuAdminSection" class="hidden" style="margin-top:30px;">
+    <div class="flex-between">
+      <h2 id="menuAdminTitle" style="margin:0;"></h2>
+      <div>
+        <button id="newMenuItemBtn">+ New menu item</button>
+        <button id="closeMenuAdminBtn" class="btn-secondary">Close</button>
+      </div>
+    </div>
+    <table style="margin-top:14px;">
+      <thead>
+        <tr><th>ID</th><th>Name</th><th>Price</th><th></th></tr>
+      </thead>
+      <tbody id="menuItemTbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- RESTAURANT MODAL -->
+<div class="modal-overlay hidden" id="restaurantModalOverlay">
+  <div class="modal">
+    <h2 id="restaurantModalTitle">New restaurant</h2>
+    <div id="restaurantModalError" class="error-box hidden"></div>
+    <label for="rName">Name</label>
+    <input type="text" id="rName" />
+    <label for="rLocation">Location</label>
+    <input type="text" id="rLocation" />
+    <div class="btn-row">
+      <button id="rSaveBtn">Save</button>
+      <button id="rCancelBtn" class="btn-secondary">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- MENU ITEM MODAL -->
+<div class="modal-overlay hidden" id="menuModalOverlay">
+  <div class="modal">
+    <h2 id="menuModalTitle">New menu item</h2>
+    <div id="menuModalError" class="error-box hidden"></div>
+    <label for="mName">Name</label>
+    <input type="text" id="mName" />
+    <label for="mPrice">Price (cents)</label>
+    <input type="number" id="mPrice" />
+    <div class="btn-row">
+      <button id="mSaveBtn">Save</button>
+      <button id="mCancelBtn" class="btn-secondary">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  requireAdmin();
+  renderNav("admin");
+
+  let restaurants = [];
+  let editingRestaurantId = null;
+  let activeRestaurant = null;
+  let menuItems = [];
+  let editingMenuItemId = null;
+
+  const adminError = document.getElementById("adminError");
+
+  async function loadRestaurants() {
+    clearError(adminError);
+    try {
+      restaurants = await apiFetch("/api/v1/catalogue/restaurants");
+      renderRestaurantTable();
+    } catch (err) {
+      showError(adminError, err);
+    }
+  }
+
+  function renderRestaurantTable() {
+    const tbody = document.getElementById("restaurantTbody");
+    if (!restaurants.length) {
+      tbody.innerHTML = `<tr><td colspan="4" class="muted">No restaurants yet.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = restaurants
+      .map(
+        (r) => `
+        <tr>
+          <td>${r.restaurantId}</td>
+          <td>${escapeHtml(r.name)}</td>
+          <td>${escapeHtml(r.location || "")}</td>
+          <td style="white-space:nowrap;">
+            <button class="btn-secondary" data-action="menu" data-id="${r.restaurantId}">Menu</button>
+            <button class="btn-secondary" data-action="edit" data-id="${r.restaurantId}">Edit</button>
+            <button class="btn-danger" data-action="delete" data-id="${r.restaurantId}">Delete</button>
+          </td>
+        </tr>`
+      )
+      .join("");
+
+    tbody.querySelectorAll("button[data-action]").forEach((btn) => {
+      const id = Number(btn.dataset.id);
+      btn.addEventListener("click", () => {
+        if (btn.dataset.action === "menu") openMenuAdmin(id);
+        if (btn.dataset.action === "edit") openRestaurantModal(id);
+        if (btn.dataset.action === "delete") deleteRestaurant(id);
+      });
+    });
+  }
+
+  // ---- Restaurant modal ----
+  const restaurantModalOverlay = document.getElementById("restaurantModalOverlay");
+  function openRestaurantModal(id) {
+    editingRestaurantId = id || null;
+    const r = id ? restaurants.find((x) => x.restaurantId === id) : null;
+    document.getElementById("restaurantModalTitle").textContent = id ? "Edit restaurant" : "New restaurant";
+    document.getElementById("rName").value = r ? r.name : "";
+    document.getElementById("rLocation").value = r ? r.location || "" : "";
+    clearError(document.getElementById("restaurantModalError"));
+    restaurantModalOverlay.classList.remove("hidden");
+  }
+  document.getElementById("newRestaurantBtn").addEventListener("click", () => openRestaurantModal(null));
+  document.getElementById("rCancelBtn").addEventListener("click", () => restaurantModalOverlay.classList.add("hidden"));
+
+  document.getElementById("rSaveBtn").addEventListener("click", async () => {
+    const errEl = document.getElementById("restaurantModalError");
+    clearError(errEl);
+    const body = {
+      name: document.getElementById("rName").value.trim(),
+      location: document.getElementById("rLocation").value.trim(),
+    };
+    try {
+      if (editingRestaurantId) {
+        await apiFetch(`/api/v1/catalogue/restaurants/${editingRestaurantId}`, {
+          method: "PUT",
+          body: JSON.stringify(body),
+        });
+      } else {
+        await apiFetch("/api/v1/catalogue/restaurants", {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+      }
+      restaurantModalOverlay.classList.add("hidden");
+      loadRestaurants();
+    } catch (err) {
+      showError(errEl, err);
+    }
+  });
+
+  async function deleteRestaurant(id) {
+    if (!confirm("Delete this restaurant? This cannot be undone.")) return;
+    try {
+      await apiFetch(`/api/v1/catalogue/restaurants/${id}`, { method: "DELETE" });
+      loadRestaurants();
+    } catch (err) {
+      showError(adminError, err);
+    }
+  }
+
+  // ---- Menu admin ----
+  async function openMenuAdmin(restaurantId) {
+    activeRestaurant = restaurants.find((r) => r.restaurantId === restaurantId);
+    document.getElementById("menuAdminSection").classList.remove("hidden");
+    document.getElementById("menuAdminTitle").textContent = `Menu — ${activeRestaurant.name}`;
+    try {
+      menuItems = await apiFetch(`/api/v1/catalogue/restaurants/${restaurantId}/menu`);
+      renderMenuItemTable();
+    } catch (err) {
+      showError(adminError, err);
+    }
+  }
+  document.getElementById("closeMenuAdminBtn").addEventListener("click", () => {
+    document.getElementById("menuAdminSection").classList.add("hidden");
+    activeRestaurant = null;
+  });
+
+  function renderMenuItemTable() {
+    const tbody = document.getElementById("menuItemTbody");
+    if (!menuItems.length) {
+      tbody.innerHTML = `<tr><td colspan="4" class="muted">No menu items yet.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = menuItems
+      .map(
+        (m) => `
+        <tr>
+          <td>${m.itemId}</td>
+          <td>${escapeHtml(m.name)}</td>
+          <td>${formatPrice(m.priceCents)}</td>
+          <td style="white-space:nowrap;">
+            <button class="btn-secondary" data-action="edit" data-id="${m.itemId}">Edit</button>
+            <button class="btn-danger" data-action="delete" data-id="${m.itemId}">Delete</button>
+          </td>
+        </tr>`
+      )
+      .join("");
+
+    tbody.querySelectorAll("button[data-action]").forEach((btn) => {
+      const id = Number(btn.dataset.id);
+      btn.addEventListener("click", () => {
+        if (btn.dataset.action === "edit") openMenuModal(id);
+        if (btn.dataset.action === "delete") deleteMenuItem(id);
+      });
+    });
+  }
+
+  const menuModalOverlay = document.getElementById("menuModalOverlay");
+  function openMenuModal(id) {
+    editingMenuItemId = id || null;
+    const m = id ? menuItems.find((x) => x.itemId === id) : null;
+    document.getElementById("menuModalTitle").textContent = id ? "Edit menu item" : "New menu item";
+    document.getElementById("mName").value = m ? m.name : "";
+    document.getElementById("mPrice").value = m ? m.priceCents : "";
+    clearError(document.getElementById("menuModalError"));
+    menuModalOverlay.classList.remove("hidden");
+  }
+  document.getElementById("newMenuItemBtn").addEventListener("click", () => openMenuModal(null));
+  document.getElementById("mCancelBtn").addEventListener("click", () => menuModalOverlay.classList.add("hidden"));
+
+  document.getElementById("mSaveBtn").addEventListener("click", async () => {
+    const errEl = document.getElementById("menuModalError");
+    clearError(errEl);
+    const body = {
+      name: document.getElementById("mName").value.trim(),
+      priceCents: parseInt(document.getElementById("mPrice").value, 10),
+      restaurantId: activeRestaurant.restaurantId,
+    };
+    try {
+      if (editingMenuItemId) {
+        await apiFetch(`/api/v1/catalogue/menu-items/${editingMenuItemId}`, {
+          method: "PUT",
+          body: JSON.stringify(body),
+        });
+      } else {
+        await apiFetch("/api/v1/catalogue/menu-items", {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+      }
+      menuModalOverlay.classList.add("hidden");
+      openMenuAdmin(activeRestaurant.restaurantId);
+    } catch (err) {
+      showError(errEl, err);
+    }
+  });
+
+  async function deleteMenuItem(id) {
+    if (!confirm("Delete this menu item?")) return;
+    try {
+      await apiFetch(`/api/v1/catalogue/menu-items/${id}`, { method: "DELETE" });
+      openMenuAdmin(activeRestaurant.restaurantId);
+    } catch (err) {
+      showError(adminError, err);
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  }
+
+  loadRestaurants();
+</script>
+</body>
+</html>

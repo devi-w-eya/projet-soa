@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FoodDelivery — Restaurants</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div id="nav"></div>
+
+<div class="page">
+  <div id="listView">
+    <h1>Restaurants</h1>
+    <p class="subtitle">Browse restaurants and order from their menus.</p>
+
+    <div class="panel" style="margin-bottom:20px;">
+      <label for="searchName">Search by name</label>
+      <input type="text" id="searchName" placeholder="e.g. Pizza Palace" />
+      <label for="searchLocation">Search by location</label>
+      <input type="text" id="searchLocation" placeholder="e.g. Monastir" />
+      <div class="btn-row">
+        <button id="searchBtn">Search</button>
+        <button id="clearSearchBtn" class="btn-secondary">Clear</button>
+      </div>
+    </div>
+
+    <div id="restaurantError" class="error-box hidden"></div>
+    <div id="restaurantGrid" class="grid"></div>
+  </div>
+
+  <!-- MENU VIEW -->
+  <div id="menuView" class="hidden">
+    <button id="backBtn" class="btn-secondary" style="margin-bottom:16px;">&larr; Back to restaurants</button>
+    <h1 id="menuRestaurantName"></h1>
+    <p id="menuRestaurantLocation" class="subtitle"></p>
+
+    <div id="menuError" class="error-box hidden"></div>
+    <div id="menuList" class="panel"></div>
+
+    <div class="panel" style="margin-top:20px;" id="cartPanel">
+      <div class="flex-between">
+        <h2 style="margin:0;">Your order</h2>
+        <span class="muted" id="cartTotal">0.00 TND</span>
+      </div>
+      <div id="cartItems" class="muted" style="margin-top:10px;">No items yet.</div>
+
+      <label for="deliveryLat">Delivery latitude</label>
+      <input type="number" step="any" id="deliveryLat" value="35.7780" />
+      <label for="deliveryLng">Delivery longitude</label>
+      <input type="number" step="any" id="deliveryLng" value="10.8262" />
+
+      <div id="orderError" class="error-box hidden"></div>
+
+      <div class="btn-row">
+        <button id="placeOrderBtn" disabled>Place order</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  requireLogin();
+  renderNav("restaurants");
+
+  let restaurants = [];
+  let currentRestaurant = null;
+  let menuItems = [];
+  const cart = {}; // itemId -> { item, qty }
+
+  const listView = document.getElementById("listView");
+  const menuView = document.getElementById("menuView");
+  const restaurantGrid = document.getElementById("restaurantGrid");
+  const restaurantError = document.getElementById("restaurantError");
+
+  async function loadRestaurants(name, location) {
+    clearError(restaurantError);
+    restaurantGrid.innerHTML = "<p class='muted'>Loading…</p>";
+    try {
+      const params = new URLSearchParams();
+      if (name) params.set("name", name);
+      if (location) params.set("location", location);
+      const qs = params.toString();
+      restaurants = await apiFetch(`/api/v1/catalogue/restaurants${qs ? "?" + qs : ""}`);
+      renderRestaurants();
+    } catch (err) {
+      restaurantGrid.innerHTML = "";
+      showError(restaurantError, err);
+    }
+  }
+
+  function renderRestaurants() {
+    if (!restaurants.length) {
+      restaurantGrid.innerHTML = "<p class='muted'>No restaurants found.</p>";
+      return;
+    }
+    restaurantGrid.innerHTML = restaurants
+      .map(
+        (r) => `
+        <div class="card" style="cursor:pointer" data-id="${r.restaurantId}">
+          <h2>${escapeHtml(r.name)}</h2>
+          <p class="muted">📍 ${escapeHtml(r.location || "")}</p>
+          <button class="btn-secondary" style="width:100%;margin-top:6px;">View menu</button>
+        </div>`
+      )
+      .join("");
+
+    restaurantGrid.querySelectorAll("[data-id]").forEach((card) => {
+      card.addEventListener("click", () => openMenu(Number(card.dataset.id)));
+    });
+  }
+
+  document.getElementById("searchBtn").addEventListener("click", () => {
+    loadRestaurants(
+      document.getElementById("searchName").value.trim(),
+      document.getElementById("searchLocation").value.trim()
+    );
+  });
+  document.getElementById("clearSearchBtn").addEventListener("click", () => {
+    document.getElementById("searchName").value = "";
+    document.getElementById("searchLocation").value = "";
+    loadRestaurants();
+  });
+
+  async function openMenu(restaurantId) {
+    currentRestaurant = restaurants.find((r) => r.restaurantId === restaurantId);
+    if (!currentRestaurant) return;
+
+    listView.classList.add("hidden");
+    menuView.classList.remove("hidden");
+    document.getElementById("menuRestaurantName").textContent = currentRestaurant.name;
+    document.getElementById("menuRestaurantLocation").textContent = currentRestaurant.location || "";
+
+    const menuError = document.getElementById("menuError");
+    const menuList = document.getElementById("menuList");
+    clearError(menuError);
+    menuList.innerHTML = "<p class='muted'>Loading menu…</p>";
+
+    Object.keys(cart).forEach((k) => delete cart[k]);
+    updateCartUI();
+
+    try {
+      menuItems = await apiFetch(`/api/v1/catalogue/restaurants/${restaurantId}/menu`);
+      renderMenu();
+    } catch (err) {
+      menuList.innerHTML = "";
+      showError(menuError, err);
+    }
+  }
+
+  function renderMenu() {
+    const menuList = document.getElementById("menuList");
+    if (!menuItems.length) {
+      menuList.innerHTML = "<p class='muted'>This restaurant has no menu items yet.</p>";
+      return;
+    }
+    menuList.innerHTML = menuItems
+      .map(
+        (item) => `
+        <div class="menu-item-row">
+          <div>
+            <div>${escapeHtml(item.name)}</div>
+            <div class="muted">${formatPrice(item.priceCents)}</div>
+          </div>
+          <div class="qty-control">
+            <button data-action="dec" data-id="${item.itemId}">−</button>
+            <span id="qty-${item.itemId}">0</span>
+            <button data-action="inc" data-id="${item.itemId}">+</button>
+          </div>
+        </div>`
+      )
+      .join("");
+
+    menuList.querySelectorAll("button[data-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = Number(btn.dataset.id);
+        const item = menuItems.find((m) => m.itemId === id);
+        if (btn.dataset.action === "inc") {
+          cart[id] = cart[id] || { item, qty: 0 };
+          cart[id].qty += 1;
+        } else if (cart[id]) {
+          cart[id].qty -= 1;
+          if (cart[id].qty <= 0) delete cart[id];
+        }
+        document.getElementById(`qty-${id}`).textContent = cart[id] ? cart[id].qty : 0;
+        updateCartUI();
+      });
+    });
+  }
+
+  function updateCartUI() {
+    const cartItems = document.getElementById("cartItems");
+    const cartTotal = document.getElementById("cartTotal");
+    const placeOrderBtn = document.getElementById("placeOrderBtn");
+    const entries = Object.values(cart);
+
+    if (!entries.length) {
+      cartItems.innerHTML = "No items yet.";
+      cartTotal.textContent = "0.00 TND";
+      placeOrderBtn.disabled = true;
+      return;
+    }
+
+    let total = 0;
+    cartItems.innerHTML = entries
+      .map((e) => {
+        total += e.item.priceCents * e.qty;
+        return `<div class="flex-between"><span>${e.qty} × ${escapeHtml(e.item.name)}</span><span>${formatPrice(e.item.priceCents * e.qty)}</span></div>`;
+      })
+      .join("");
+    cartTotal.textContent = formatPrice(total);
+    placeOrderBtn.disabled = false;
+  }
+
+  document.getElementById("backBtn").addEventListener("click", () => {
+    menuView.classList.add("hidden");
+    listView.classList.remove("hidden");
+  });
+
+  document.getElementById("placeOrderBtn").addEventListener("click", async () => {
+    const orderError = document.getElementById("orderError");
+    clearError(orderError);
+    const btn = document.getElementById("placeOrderBtn");
+    btn.disabled = true;
+
+    const items = Object.values(cart).map((e) => ({ itemId: e.item.itemId, quantity: e.qty }));
+    const lat = parseFloat(document.getElementById("deliveryLat").value);
+    const lng = parseFloat(document.getElementById("deliveryLng").value);
+
+    try {
+      const order = await apiFetch("/api/v1/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          customerId: Auth.getUserId(),
+          restaurantId: currentRestaurant.restaurantId,
+          items,
+          deliveryLocation: { latitude: lat, longitude: lng },
+        }),
+      });
+      saveOrderToHistory(order.orderId);
+      window.location.href = `order.html?id=${order.orderId}`;
+    } catch (err) {
+      showError(orderError, err);
+      btn.disabled = false;
+    }
+  });
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  }
+
+  loadRestaurants();
+</script>
+</body>
+</html>
