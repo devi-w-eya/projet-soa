@@ -1,0 +1,26 @@
+<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
+  <SOAP-ENV:Header />
+  <SOAP-ENV:Body>
+    <ns2:getMenuResponse xmlns:ns2="http://fooddelivery.com/pos">
+      <ns2:restaurant>
+        <ns2:restaurantId>11111111-1111-1111-1111-111111111111</ns2:restaurantId>
+        <ns2:name>Pizza Monastir</ns2:name>
+      </ns2:restaurant>
+      <ns2:item>
+        <ns2:itemId>aaaaaaaa-0000-0000-0000-000000000001</ns2:itemId>
+        <ns2:name>Margherita</ns2:name>
+        <ns2:priceCents>1200</ns2:priceCents>
+      </ns2:item>
+      <ns2:item>
+        <ns2:itemId>aaaaaaaa-0000-0000-0000-000000000002</ns2:itemId>
+        <ns2:name>Pepperoni</ns2:name>
+        <ns2:priceCents>1500</ns2:priceCents>
+      </ns2:item>
+      <ns2:item>
+        <ns2:itemId>aaaaaaaa-0000-0000-0000-000000000003</ns2:itemId>
+        <ns2:name>Tiramisu</ns2:name>
+        <ns2:priceCents>600</ns2:priceCents>
+      </ns2:item>
+    </ns2:getMenuResponse>
+  </SOAP-ENV:Body>
+</SOAP-ENV:Envelope>

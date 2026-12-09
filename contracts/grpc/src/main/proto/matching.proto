@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package fooddelivery.matching;
+
+option java_package = "com.fooddelivery.matching.grpc";
+option java_multiple_files = true;
+
+message Location {
+  double latitude = 1;
+  double longitude = 2;
+}
+
+message MatchRequest {
+  string orderId = 1;
+  Location restaurantLocation = 2;
+  Location deliveryLocation = 3;
+}
+
+message MatchResponse {
+  string driverId = 1;
+  int32 eta = 2;
+}
+
+message DriverLocation {
+  string driverId = 1;
+  double latitude = 2;
+  double longitude = 3;
+  string timestamp = 4;
+}
+
+message TrackRequest {
+  string driverId = 1;
+}
+
+service MatchingService {
+  rpc matchDriver (MatchRequest) returns (MatchResponse);
+  rpc computeETA (MatchRequest) returns (MatchResponse);
+  rpc streamDriverLocation (TrackRequest) returns (stream DriverLocation);
+}
