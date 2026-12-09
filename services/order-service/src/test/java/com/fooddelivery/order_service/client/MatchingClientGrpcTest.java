@@ -56,8 +56,8 @@ class MatchingClientGrpcTest {
 
         MatchingClient.MatchResult result = client.matchDriver(UUID.randomUUID(), LOC, LOC);
 
-        assertEquals(driver, result.driverId());
-        assertEquals(420, result.etaSeconds());
+        assertEquals(driver.toString(), result.driverId());
+        assertEquals(420, result.etaMinutes());
     }
 
     @Test

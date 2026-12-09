@@ -2,24 +2,55 @@ services:
   postgres:
     image: postgres:16
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./db-init:/docker-entrypoint-initdb.d
+      - ./db-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres}"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+
+  soap-service:
+    build:
+      context: .
+      dockerfile: services/soap-service/Dockerfile
+    env_file: .env
+    environment:
+      SERVER_PORT: 8090
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8090/actuator/health | grep -q UP || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
 
   auth-service:
-    build: ./services/auth-service
+    build:
+      context: .
+      dockerfile: services/auth-service/Dockerfile
     depends_on:
       postgres:
         condition: service_healthy
     env_file: .env
-    # TODO (Person A): add ports
+    environment:
+      SERVER_PORT: 8081
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: auth_db
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required in .env}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required in .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
 
   catalogue-service:
     build:
@@ -32,23 +63,49 @@ services:
       - "8082:8082"
     env_file: .env
     environment:
+      SERVER_PORT: 8082
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_NAME: catalogue_db
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required in .env}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required in .env}
 
   order-service:
-    build: ./services/order-service
+    build:
+      context: .
+      dockerfile: services/order-service/Dockerfile
     depends_on:
       postgres:
         condition: service_healthy
       soap-service:
-        condition: service_started
+        condition: service_healthy
       matching-service:
         condition: service_started
       notification-service:
         condition: service_started
+      catalogue-service:
+        condition: service_started
     env_file: .env
-    # TODO (Person C): add ports
+    environment:
+      SERVER_PORT: 8083
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: order_db
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required in .env}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required in .env}
+      SOAP_SERVICE_URL: ${SOAP_SERVICE_URL:-http://soap-service:8090/ws}
+      GRPC_MATCHING_HOST: ${GRPC_MATCHING_HOST:-matching-service}
+      GRPC_MATCHING_PORT: ${GRPC_MATCHING_PORT:-9090}
+      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8085}
+      CATALOGUE_SERVICE_URL: ${CATALOGUE_SERVICE_URL:-http://catalogue-service:8082}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health | grep -q UP || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
 
   payment-service:
     build: ./services/payment-service
@@ -56,7 +113,20 @@ services:
       postgres:
         condition: service_healthy
     env_file: .env
-    # TODO (Person C): add ports
+    environment:
+      SERVER_PORT: 8084
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: payment_db
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required in .env}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required in .env}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8084/actuator/health | grep -q UP || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
 
   notification-service:
     build:
@@ -65,11 +135,6 @@ services:
     ports:
       - "8085:8085"
     env_file: .env
-
-  soap-service:
-    build: ./services/soap-service
-    env_file: .env
-    # TODO (Person A): add ports
 
   matching-service:
     build:
@@ -81,14 +146,34 @@ services:
     env_file: .env
 
   gateway:
-    build: ./services/gateway
+    build:
+      context: .
+      dockerfile: services/gateway/Dockerfile
     depends_on:
-      - auth-service
-      - catalogue-service
-      - order-service
-      - payment-service
+      auth-service:
+        condition: service_healthy
+      catalogue-service:
+        condition: service_started
+      order-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
     ports:
       - "8080:8080"
+    env_file: .env
+    environment:
+      SERVER_PORT: 8080
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required in .env}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8081}
+      CATALOGUE_SERVICE_URL: ${CATALOGUE_SERVICE_URL:-http://catalogue-service:8082}
+      ORDER_SERVICE_URL: ${ORDER_SERVICE_URL:-http://order-service:8083}
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-http://payment-service:8084}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
 
 networks:
   default:

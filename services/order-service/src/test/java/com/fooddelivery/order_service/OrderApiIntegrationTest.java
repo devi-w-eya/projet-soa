@@ -24,6 +24,7 @@ import java.util.regex.Pattern;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,7 +34,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.url=jdbc:h2:mem:orderdb;MODE=PostgreSQL",
         "spring.datasource.username=sa",
         "spring.datasource.password=",
-        "spring.jpa.hibernate.ddl-auto=create-drop"
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "app.jwt.secret=test-secret-minimum-32-characters-long"
 })
 class OrderApiIntegrationTest {
 
@@ -43,38 +45,47 @@ class OrderApiIntegrationTest {
     @MockBean NotificationClient notifications;
     @MockBean CatalogueClient catalogue;
 
-    private String body() {
+    private String body(UUID customerId) {
         return """
                 {"customerId":"%s","restaurantId":"%s",
                  "items":[{"itemId":"%s","quantity":2}],
                  "deliveryLocation":{"latitude":35.78,"longitude":10.83}}
-                """.formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+                """.formatted(customerId, UUID.randomUUID(), UUID.randomUUID());
     }
 
     @Test
     void createOrderThenFollowItsLifecycle() throws Exception {
-        UUID driver = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        String driver = "driver-1";
         when(catalogue.restaurantLocation(any())).thenReturn(new LocationDto(35.7, 10.8));
-        when(matching.matchDriver(any(), any(), any())).thenReturn(new MatchingClient.MatchResult(driver, 540));
+        when(matching.matchDriver(any(), any(), any())).thenReturn(new MatchingClient.MatchResult(driver, 9));
 
-        MvcResult created = mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(body()))
+        MvcResult created = mvc.perform(post("/api/v1/orders")
+                        .with(jwt().jwt(j -> j.subject(customerId.toString()).claim("role", "CUSTOMER")))
+                        .contentType(MediaType.APPLICATION_JSON).content(body(customerId)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("MATCHED"))
-                .andExpect(jsonPath("$.driverId").value(driver.toString()))
-                .andExpect(jsonPath("$.eta").value(540))
+                .andExpect(jsonPath("$.driverId").value(driver))
+                .andExpect(jsonPath("$.eta").value(9))
                 .andReturn();
 
         Matcher m = Pattern.compile("\"orderId\":\"([^\"]+)\"").matcher(created.getResponse().getContentAsString());
         m.find();
         String id = m.group(1);
 
-        mvc.perform(get("/api/v1/orders/" + id)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("MATCHED"));
+        mvc.perform(get("/api/v1/orders/" + id)
+                        .with(jwt().jwt(j -> j.subject(customerId.toString()).claim("role", "CUSTOMER"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("MATCHED"));
 
-        mvc.perform(patch("/api/v1/orders/" + id + "/status").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(patch("/api/v1/orders/" + id + "/status")
+                        .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("role", "ADMIN")))
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"PICKED_UP\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PICKED_UP"));
 
-        mvc.perform(patch("/api/v1/orders/" + id + "/status").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(patch("/api/v1/orders/" + id + "/status")
+                        .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("role", "ADMIN")))
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"PENDING\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_STATUS_TRANSITION"));
@@ -82,10 +93,13 @@ class OrderApiIntegrationTest {
 
     @Test
     void soapFaultBecomes409WithMappedCode() throws Exception {
+        UUID customerId = UUID.randomUUID();
         doThrow(new ApiException(HttpStatus.CONFLICT, "STOCK_UNAVAILABLE", "out of stock"))
                 .when(pos).checkStock(any(), any());
 
-        mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(body()))
+        mvc.perform(post("/api/v1/orders")
+                        .with(jwt().jwt(j -> j.subject(customerId.toString()).claim("role", "CUSTOMER")))
+                        .contentType(MediaType.APPLICATION_JSON).content(body(customerId)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("STOCK_UNAVAILABLE"))
                 .andExpect(jsonPath("$.error").exists())
@@ -94,18 +108,23 @@ class OrderApiIntegrationTest {
 
     @Test
     void matchingDownBecomes503() throws Exception {
+        UUID customerId = UUID.randomUUID();
         when(catalogue.restaurantLocation(any())).thenReturn(new LocationDto(35.7, 10.8));
         when(matching.matchDriver(any(), any(), any())).thenThrow(
                 new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "MATCHING_SERVICE_UNAVAILABLE", "down"));
 
-        mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(body()))
+        mvc.perform(post("/api/v1/orders")
+                        .with(jwt().jwt(j -> j.subject(customerId.toString()).claim("role", "CUSTOMER")))
+                        .contentType(MediaType.APPLICATION_JSON).content(body(customerId)))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("MATCHING_SERVICE_UNAVAILABLE"));
     }
 
     @Test
     void invalidBodyIs400() throws Exception {
-        mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/v1/orders")
+                        .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("role", "CUSTOMER")))
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"customerId\":null,\"items\":[]}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
@@ -113,7 +132,8 @@ class OrderApiIntegrationTest {
 
     @Test
     void unknownOrderIs404() throws Exception {
-        mvc.perform(get("/api/v1/orders/" + UUID.randomUUID()))
+        mvc.perform(get("/api/v1/orders/" + UUID.randomUUID())
+                        .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("role", "CUSTOMER"))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
     }

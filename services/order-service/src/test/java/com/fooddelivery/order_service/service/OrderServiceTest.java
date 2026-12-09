@@ -51,14 +51,14 @@ class OrderServiceTest {
 
     @Test
     void happyPathEndsMatchedWithDriverAndEta() {
-        UUID driver = UUID.randomUUID();
-        when(matching.matchDriver(any(), any(), any())).thenReturn(new MatchingClient.MatchResult(driver, 600));
+        String driver = "driver-1";
+        when(matching.matchDriver(any(), any(), any())).thenReturn(new MatchingClient.MatchResult(driver, 10));
 
         CustomerOrder order = service.create(request);
 
         assertEquals(OrderStatus.MATCHED, order.getStatus());
         assertEquals(driver, order.getDriverId());
-        assertEquals(600, order.getEtaSeconds());
+        assertEquals(10, order.getEtaMinutes());
         verify(pos).checkStock(any(), any());
         verify(pos).pushOrderToKitchen(any(), any(), any());
         verify(notifications, times(3)).notifyStatus(any(), anyString()); // PENDING, CONFIRMED, MATCHED
