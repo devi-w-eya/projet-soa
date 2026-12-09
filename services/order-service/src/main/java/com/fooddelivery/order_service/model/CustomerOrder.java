@@ -31,8 +31,12 @@ public class CustomerOrder {
     @Column(nullable = false, length = 20)
     private OrderStatus status;
 
-    private UUID driverId;
-    private Integer etaSeconds;
+    // identifiant renvoye par Matching (texte libre, ex. "driver-1") : ce n'est PAS un UUID
+    @Column(length = 64)
+    private String driverId;
+
+    // estimation d'arrivee en MINUTES (unite du service Matching)
+    private Integer etaMinutes;
 
     @Column(nullable = false)
     private Instant createdAt;
@@ -60,9 +64,9 @@ public class CustomerOrder {
         this.updatedAt = Instant.now();
     }
 
-    public void assignDriver(UUID driverId, int etaSeconds) {
+    public void assignDriver(String driverId, int etaMinutes) {
         this.driverId = driverId;
-        this.etaSeconds = etaSeconds;
+        this.etaMinutes = etaMinutes;
         this.updatedAt = Instant.now();
     }
 
@@ -73,8 +77,8 @@ public class CustomerOrder {
     public double getDeliveryLatitude() { return deliveryLatitude; }
     public double getDeliveryLongitude() { return deliveryLongitude; }
     public OrderStatus getStatus() { return status; }
-    public UUID getDriverId() { return driverId; }
-    public Integer getEtaSeconds() { return etaSeconds; }
+    public String getDriverId() { return driverId; }
+    public Integer getEtaMinutes() { return etaMinutes; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

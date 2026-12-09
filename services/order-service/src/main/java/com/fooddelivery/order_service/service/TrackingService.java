@@ -35,12 +35,12 @@ public class TrackingService {
         SseEmitter emitter = new SseEmitter(0L);
         AtomicReference<Runnable> cancel = new AtomicReference<>(() -> { });
 
-        Runnable cancelStream = matching.streamDriverLocation(orderId, order.getDriverId(),
+        Runnable cancelStream = matching.streamDriverLocation(order.getDriverId(),
                 loc -> {
                     try {
                         emitter.send(SseEmitter.event().name("location").data(new LocationEvent(
-                                order.getDriverId(), loc.getLocation().getLatitude(),
-                                loc.getLocation().getLongitude(), loc.getLocation().getTimestamp())));
+                                loc.getDriverId(), loc.getLatitude(),
+                                loc.getLongitude(), loc.getTimestamp())));
                     } catch (IOException | IllegalStateException e) {
                         cancel.get().run();
                     }

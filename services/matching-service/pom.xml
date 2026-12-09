@@ -4,7 +4,7 @@
 	<modelVersion>4.0.0</modelVersion>
 	<parent>
   <groupId>com.fooddelivery</groupId>
-  <artifactId>fooddelivery-parent</artifactId>
+  <artifactId>food-delivery-platform</artifactId>
   <version>1.0.0</version>
   <relativePath>../../pom.xml</relativePath>
 </parent>

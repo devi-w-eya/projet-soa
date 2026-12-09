@@ -1,6 +1,11 @@
 package com.fooddelivery.order_service.client;
 
-import com.fooddelivery.matching.grpc.*;
+import com.fooddelivery.matching.grpc.DriverLocation;
+import com.fooddelivery.matching.grpc.Location;
+import com.fooddelivery.matching.grpc.MatchRequest;
+import com.fooddelivery.matching.grpc.MatchResponse;
+import com.fooddelivery.matching.grpc.MatchingServiceGrpc;
+import com.fooddelivery.matching.grpc.TrackRequest;
 import com.fooddelivery.order_service.dto.LocationDto;
 import com.fooddelivery.order_service.exception.ApiException;
 import com.fooddelivery.order_service.exception.UpstreamUnavailableException;
@@ -21,12 +26,22 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
+/**
+ * Client gRPC du service Matching (contrat : contracts/grpc/src/main/proto/matching.proto, ecrit par Person B).
+ *
+ * Points du contrat a connaitre :
+ *  - driverId est un texte libre (ex. "driver-1"), pas un UUID ;
+ *  - eta est exprime en MINUTES ;
+ *  - quand aucun livreur n'est disponible, Matching repond driverId = "" et eta = -1
+ *    (et non une erreur gRPC) : on le traduit en 409 NO_DRIVER_AVAILABLE ;
+ *  - TrackRequest ne contient que driverId, et DriverLocation est "plat" (latitude, longitude, timestamp).
+ */
 @Component
 public class MatchingClient {
 
     private static final Logger log = LoggerFactory.getLogger(MatchingClient.class);
 
-    public record MatchResult(UUID driverId, int etaSeconds) {
+    public record MatchResult(String driverId, int etaMinutes) {
     }
 
     @GrpcClient("matching")
@@ -48,7 +63,10 @@ public class MatchingClient {
                 .build();
         try {
             MatchResponse r = blockingStub.withDeadlineAfter(deadlineMs, TimeUnit.MILLISECONDS).matchDriver(request);
-            return new MatchResult(UUID.fromString(r.getDriverId()), r.getEta());
+            if (r.getDriverId().isBlank() || r.getEta() < 0) {
+                throw noDriver();
+            }
+            return new MatchResult(r.getDriverId(), r.getEta());
         } catch (StatusRuntimeException e) {
             throw mapStatus(e);
         }
@@ -63,10 +81,10 @@ public class MatchingClient {
                 "Driver matching service is temporarily unavailable");
     }
 
-    public Runnable streamDriverLocation(UUID orderId, UUID driverId, Consumer<DriverLocation> onLocation,
+    /** Relaie le flux gRPC de positions ; renvoie une action qui annule le flux. */
+    public Runnable streamDriverLocation(String driverId, Consumer<DriverLocation> onLocation,
                                          Runnable onComplete, Consumer<Throwable> onError) {
-        TrackRequest request = TrackRequest.newBuilder()
-                .setOrderId(orderId.toString()).setDriverId(driverId.toString()).build();
+        TrackRequest request = TrackRequest.newBuilder().setDriverId(driverId).build();
         Context.CancellableContext ctx = Context.current().withCancellation();
         ctx.run(() -> asyncStub.streamDriverLocation(request, new StreamObserver<>() {
             @Override public void onNext(DriverLocation value) { onLocation.accept(value); }
@@ -79,10 +97,14 @@ public class MatchingClient {
     static ApiException mapStatus(StatusRuntimeException e) {
         Status.Code code = e.getStatus().getCode();
         return switch (code) {
-            case NOT_FOUND -> new ApiException(HttpStatus.CONFLICT, "NO_DRIVER_AVAILABLE", "No driver available");
+            case NOT_FOUND -> noDriver();
             case INVALID_ARGUMENT -> new ApiException(HttpStatus.BAD_REQUEST, "INVALID_MATCH_REQUEST", "Invalid match request");
-            default -> throw new UpstreamUnavailableException("gRPC call failed: " + code, e);
+            default -> throw new UpstreamUnavailableException("gRPC call failed: " + code, e); // UNAVAILABLE, DEADLINE_EXCEEDED...
         };
+    }
+
+    private static ApiException noDriver() {
+        return new ApiException(HttpStatus.CONFLICT, "NO_DRIVER_AVAILABLE", "No driver available");
     }
 
     private static Location toProto(LocationDto l) {

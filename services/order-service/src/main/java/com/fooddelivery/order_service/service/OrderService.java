@@ -56,7 +56,7 @@ public class OrderService {
         try {
             LocationDto restaurantLocation = catalogue.restaurantLocation(order.getRestaurantId());
             MatchingClient.MatchResult match = matching.matchDriver(order.getId(), restaurantLocation, req.deliveryLocation());
-            order.assignDriver(match.driverId(), match.etaSeconds());
+            order.assignDriver(match.driverId(), match.etaMinutes());
         } catch (RuntimeException e) {
             cancel(order, "Your order was cancelled: no driver could be assigned.");
             throw e;

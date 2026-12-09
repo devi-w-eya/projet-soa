@@ -10,12 +10,12 @@ public record OrderResponse(
         UUID orderId,
         OrderStatus status,
         UUID restaurantId,
-        UUID driverId,
-        Integer eta,
+        String driverId,
+        Integer eta,   // en minutes
         Instant createdAt) {
 
     public static OrderResponse from(CustomerOrder o) {
         return new OrderResponse(o.getId(), o.getStatus(), o.getRestaurantId(),
-                o.getDriverId(), o.getEtaSeconds(), o.getCreatedAt());
+                o.getDriverId(), o.getEtaMinutes(), o.getCreatedAt());
     }
 }
