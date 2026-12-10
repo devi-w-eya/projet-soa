@@ -9,12 +9,10 @@ import com.fooddelivery.auth.security.JwtService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-
 import java.util.UUID;
 
 @Service
 public class AuthService {
-
     private final UserRepository users;
     private final PasswordEncoder encoder;
     private final JwtService jwt;
@@ -30,15 +28,13 @@ public class AuthService {
         if (users.existsByEmail(email)) {
             throw new ApiException(HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", "This email is already registered");
         }
-        // Self-registration always gives CUSTOMER. ADMIN is seeded, never self-service.
-        User saved = users.save(new User(email, encoder.encode(request.password()),
-                request.fullName().trim(), Role.CUSTOMER));
+        Role role = "RESTAURANT".equalsIgnoreCase(request.role()) ? Role.RESTAURANT : Role.CUSTOMER;
+        User saved = users.save(new User(email, encoder.encode(request.password()), request.fullName().trim(), role));
         return new RegisterResponse(saved.getId().toString(), saved.getEmail(), saved.getRole().name());
     }
 
     public LoginResponse login(LoginRequest request) {
         String email = request.email().trim().toLowerCase();
-        // Same error for unknown email and wrong password: do not reveal which emails exist
         User user = users.findByEmail(email)
                 .filter(u -> encoder.matches(request.password(), u.getPasswordHash()))
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED,

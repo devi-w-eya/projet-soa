@@ -1,56 +1,19 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>FoodDelivery — My Orders</title>
-<link rel="stylesheet" href="css/style.css" />
-</head>
-<body>
-
-<div id="nav"></div>
-
-<div class="page">
-  <h1>My Orders</h1>
-  <p class="subtitle">Orders placed from this browser, plus a quick lookup by id.</p>
-
-  <div class="panel" style="margin-bottom:20px;">
-    <label for="lookupId">Look up an order by id</label>
-    <input type="text" id="lookupId" placeholder="order id" />
-    <div class="btn-row">
-      <button id="lookupBtn">Open</button>
-    </div>
-  </div>
-
-  <div id="historyList"></div>
-</div>
-
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FoodDelivery | My orders</title><link rel="stylesheet" href="css/style.css"></head>
+<body><main class="narrow">
+  <h1>My orders</h1>
+  <form class="panel" action="order.html"><label>Find an order by id<input name="id" required></label><button>Open order</button></form>
+  <div id="history"></div>
+</main>
 <script src="js/api.js"></script>
 <script>
-  requireLogin();
-  renderNav("orders");
-
-  const historyList = document.getElementById("historyList");
-  const history = getOrderHistory();
-
-  if (!history.length) {
-    historyList.innerHTML = "<p class='muted'>No orders placed from this browser yet. Go order something!</p>";
-  } else {
-    historyList.innerHTML = history
-      .map(
-        (id) => `
-        <div class="card flex-between">
-          <span>Order <strong>#${id}</strong></span>
-          <a class="btn btn-secondary" href="order.html?id=${id}">View</a>
-        </div>`
-      )
-      .join("");
-  }
-
-  document.getElementById("lookupBtn").addEventListener("click", () => {
-    const id = document.getElementById("lookupId").value.trim();
-    if (id) window.location.href = `order.html?id=${encodeURIComponent(id)}`;
+  page("orders");
+  Promise.all([api("/api/v1/orders"), api("/api/v1/catalogue/restaurants")]).then(([orders, rs]) => {
+    $("#history").innerHTML = orders.map(o => `<div class="panel row">
+    <div><b>${h(rs.find(r => r.restaurantId === o.restaurantId)?.name || "Restaurant")}</b>
+    <div class="muted">${new Date(o.createdAt).toLocaleString()} · ${o.status}</div></div>
+    <a class="btn alt" href="order.html?id=${o.orderId}">Track order</a></div>`).join("") || "<p>No orders yet.</p>";
   });
 </script>
-</body>
-</html>
+</body></html>
