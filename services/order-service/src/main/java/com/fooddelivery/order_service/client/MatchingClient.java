@@ -26,16 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
-/**
- * Client gRPC du service Matching (contrat : contracts/grpc/src/main/proto/matching.proto, ecrit par Person B).
- *
- * Points du contrat a connaitre :
- *  - driverId est un texte libre (ex. "driver-1"), pas un UUID ;
- *  - eta est exprime en MINUTES ;
- *  - quand aucun livreur n'est disponible, Matching repond driverId = "" et eta = -1
- *    (et non une erreur gRPC) : on le traduit en 409 NO_DRIVER_AVAILABLE ;
- *  - TrackRequest ne contient que driverId, et DriverLocation est "plat" (latitude, longitude, timestamp).
- */
+
 @Component
 public class MatchingClient {
 

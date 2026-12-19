@@ -17,6 +17,8 @@ services:
     build:
       context: .
       dockerfile: services/soap-service/Dockerfile
+    ports:
+      - "8090:8090"
     env_file: .env
     environment:
       SERVER_PORT: 8090
@@ -159,7 +161,7 @@ services:
       payment-service:
         condition: service_healthy
     ports:
-      - "8080:8080"
+      - "8088:8080"
     env_file: .env
     environment:
       SERVER_PORT: 8080

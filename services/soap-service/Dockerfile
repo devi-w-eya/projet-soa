@@ -13,5 +13,5 @@ RUN addgroup -S app && adduser -S app -G app
 WORKDIR /app
 COPY --from=build /workspace/services/soap-service/target/*.jar app.jar
 USER app
-EXPOSE 8090
+EXPOSE 8091
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]

@@ -51,23 +51,41 @@
 
   // fetch plutôt qu'EventSource : la gateway exige l'en-tête Authorization
   async function follow() {
-    following = followed = true; trail = []; $("#follow").disabled = true;
+    if (following) return;
+    following = true;
+    $("#follow").disabled = true;
+    $("#hint").textContent = "Connecting to live tracking…";
     try {
-      const res = await fetch(`${API}/api/v1/orders/${id}/tracking`, { headers: { Authorization: "Bearer " + session.token } });
-      if (!res.ok) throw new Error();
-      $("#hint").textContent = "Receiving the driver's position…";
-      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      const res = await fetch(API_BASE + "/api/v1/orders/" + id + "/tracking", {
+        headers: { Authorization: "Bearer " + session.token, Accept: "text/event-stream" }
+      });
+      if (!res.ok) {
+        let msg = "Tracking failed (" + res.status + ")";
+        try { msg = (await res.json()).message || msg; } catch {}
+        throw new Error(msg);
+      }
+      $("#hint").textContent = "Live — receiving driver location.";
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
       let buffer = "";
-      for (;;) {
-        const { value, done } = await reader.read();
+      while (true) {
+        const { done, value } = await reader.read();
         if (done) break;
-        const lines = (buffer + value).split("\n");
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
         buffer = lines.pop();
-        lines.filter(l => l.startsWith("data:")).forEach(l => { trail.push(JSON.parse(l.slice(5))); draw(); });
+        for (const l of lines) {
+          if (!l.startsWith("data:")) continue;
+          try { trail.push(JSON.parse(l.slice(5))); draw(); } catch {}
+        }
       }
       $("#hint").textContent = "Tracking update finished.";
-    } catch { $("#hint").textContent = "Tracking unavailable. Try again in a moment."; }
-    following = false; $("#follow").disabled = false;
+    } catch (e) {
+      $("#hint").textContent = "Tracking unavailable: " + e.message;
+    }
+    following = false;
+    $("#follow").disabled = false;
   }
 
   function showPayment(p) {
