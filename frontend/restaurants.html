@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FoodDelivery | Restaurants</title><link rel="stylesheet" href="css/style.css"></head>
+<body><main>
+  <section id="list">
+    <h1>What are you craving?</h1>
+    <input id="search" type="search" placeholder="Search a restaurant or a city" aria-label="Search">
+    <div class="grid" id="grid">Loading…</div>
+  </section>
+  <section id="menu" class="hidden">
+    <button class="alt" id="back">Back to restaurants</button>
+    <h1 id="title"></h1>
+    <div class="split">
+      <div id="items"></div>
+      <aside class="panel cart">
+        <h2>Your order</h2><div id="cart"></div>
+        <h3 class="row">Total <span id="total"></span></h3>
+        <label>Delivery latitude<input id="lat" type="number" step="any" value="35.7780"></label>
+        <label>Delivery longitude<input id="lng" type="number" step="any" value="10.8262"></label>
+        <button id="order">Place order</button>
+      </aside>
+    </div>
+  </section>
+</main>
+<script src="js/api.js"></script>
+<script>
+  page("restaurants");
+  let all = [], items = [], current, cart = {};
+  const icon = n => ({ pizza:"🍕", burger:"🍔", sushi:"🍣", tounsi:"🍲", green:"🥗", sweet:"🥞" })
+          [Object.keys({pizza:1,burger:1,sushi:1,tounsi:1,green:1,sweet:1}).find(k => n.toLowerCase().includes(k))] || "🍽️";
+
+  function showList() {
+    const q = $("#search").value.toLowerCase();
+    $("#grid").innerHTML = all.filter(r => `${r.name} ${r.location}`.toLowerCase().includes(q)).map(r => `
+    <button class="card" data-id="${r.restaurantId}"><span class="cover">${icon(r.name)}</span>
+    <span class="info" style="display:block"><b>${h(r.name)}</b><br><span class="muted">📍 ${h(r.location)}</span></span></button>`).join("")
+            || "<p class='muted'>No restaurant matches. Try another name or city.</p>";
+  }
+  function showCart() {
+    const lines = Object.values(cart);
+    $("#cart").innerHTML = lines.map(l => `<p class="row"><span>${l.qty} × ${h(l.name)}</span><span>${price(l.qty * l.priceCents)}</span></p>`).join("")
+            || "<p class='muted'>Add a dish to start.</p>";
+    $("#total").textContent = price(lines.reduce((s, l) => s + l.qty * l.priceCents, 0));
+    $("#order").disabled = !lines.length;
+    items.forEach(i => $(`[data-qty="${i.itemId}"]`).textContent = cart[i.itemId]?.qty || 0);
+  }
+  $("#search").oninput = showList;
+  $("#grid").onclick = async e => {
+    const card = e.target.closest("[data-id]");
+    if (!card) return;
+    current = all.find(r => r.restaurantId === card.dataset.id);
+    items = await api(`/api/v1/catalogue/restaurants/${current.restaurantId}/menu`);
+    cart = {};
+    $("#title").textContent = `${icon(current.name)} ${current.name}`;
+    $("#items").innerHTML = items.map(i => `<div class="item row">
+    <div><b>${h(i.name)}</b><div class="muted">${price(i.priceCents)}</div></div>
+    <div class="row"><button class="alt" data-id="${i.itemId}" data-n="-1" aria-label="Remove one">−</button>
+    <span data-qty="${i.itemId}">0</span><button data-id="${i.itemId}" data-n="1" aria-label="Add one">+</button></div></div>`).join("")
+            || "<p class='muted'>No dishes yet.</p>";
+    $("#list").classList.add("hidden"); $("#menu").classList.remove("hidden");
+    showCart();
+  };
+  $("#items").onclick = e => {
+    const { id, n } = e.target.dataset;
+    if (!id) return;
+    const line = cart[id] || { ...items.find(i => i.itemId === id), qty: 0 };
+    line.qty += Number(n);
+    if (line.qty > 0) cart[id] = line; else delete cart[id];
+    showCart();
+  };
+  $("#back").onclick = () => { $("#menu").classList.add("hidden"); $("#list").classList.remove("hidden"); };
+  $("#order").onclick = async () => {
+    const dest = { latitude: Number($("#lat").value), longitude: Number($("#lng").value) };
+    const lines = Object.values(cart);
+    $("#order").disabled = true;
+    try {
+      const o = await api("/api/v1/orders", "POST", { customerId: session.userId, restaurantId: current.restaurantId,
+        items: lines.map(l => ({ itemId: l.itemId, quantity: l.qty })), deliveryLocation: dest });
+      store.set("orders", [{ id: o.orderId, user: session.userId, name: current.name, dest,
+        total: lines.reduce((s, l) => s + l.qty * l.priceCents, 0) }, ...store.get("orders", [])]);
+      location.href = "order.html?id=" + o.orderId;
+    } catch (err) { toast(err.message); $("#order").disabled = false; }
+  };
+  api("/api/v1/catalogue/restaurants").then(r => { all = r; showList(); });
+</script></body></html>

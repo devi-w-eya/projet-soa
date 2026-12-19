@@ -7,74 +7,55 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
-
 import java.io.IOException;
 import java.util.Map;
 
-// Protects only the write (POST/PUT/DELETE) endpoints under /api/v1/catalogue/:
-// requires a valid JWT with role=ADMIN. GET endpoints stay public, and
-// everything outside /api/v1/catalogue/ (actuator, swagger-ui) is untouched.
 @Component
 public class AdminAuthFilter extends OncePerRequestFilter {
-
-    private static final String PROTECTED_PREFIX = "/api/v1/catalogue/";
-
+    private static final String PREFIX = "/api/v1/catalogue/";
     private final JwtUtil jwtUtil;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper mapper = new ObjectMapper();
 
-    @Autowired
-    public AdminAuthFilter(JwtUtil jwtUtil) {
-        this.jwtUtil = jwtUtil;
-    }
+    public AdminAuthFilter(JwtUtil jwtUtil) { this.jwtUtil = jwtUtil; }
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-
-        boolean isWrite = request.getMethod().equals(HttpMethod.POST.name())
-                || request.getMethod().equals(HttpMethod.PUT.name())
-                || request.getMethod().equals(HttpMethod.DELETE.name());
-        boolean isCataloguePath = request.getRequestURI().startsWith(PROTECTED_PREFIX);
-
-        if (!isWrite || !isCataloguePath) {
-            filterChain.doFilter(request, response);
+        String method = request.getMethod();
+        String path = request.getRequestURI();
+        boolean write = method.equals("POST") || method.equals("PUT") || method.equals("DELETE");
+        if (!write || !path.startsWith(PREFIX)) {
+            chain.doFilter(request, response);
             return;
         }
-
-        String authHeader = request.getHeader("Authorization");
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            sendError(response, HttpServletResponse.SC_UNAUTHORIZED, "UNAUTHORIZED", "Missing or malformed Authorization header");
+        String header = request.getHeader("Authorization");
+        if (header == null || !header.startsWith("Bearer ")) {
+            sendError(response, 401, "UNAUTHORIZED", "Missing or malformed Authorization header");
             return;
         }
-
-        String token = authHeader.substring("Bearer ".length());
         try {
-            Claims claims = jwtUtil.validateAndGetClaims(token);
-            Object role = claims.get("role");
-            if (!"ADMIN".equals(role)) {
-                sendError(response, HttpServletResponse.SC_FORBIDDEN, "FORBIDDEN", "ADMIN role required");
+            Claims claims = jwtUtil.validateAndGetClaims(header.substring(7));
+            String role = String.valueOf(claims.get("role"));
+            boolean owner = "RESTAURANT".equals(role)
+                    && (path.endsWith("/claim") || path.startsWith(PREFIX + "menu-items"));
+            if (!"ADMIN".equals(role) && !owner) {
+                sendError(response, 403, "FORBIDDEN", "Access denied");
                 return;
             }
+            request.setAttribute("userId", claims.getSubject());
+            request.setAttribute("role", role);
         } catch (JwtException e) {
-            sendError(response, HttpServletResponse.SC_UNAUTHORIZED, "UNAUTHORIZED", "Invalid or expired token");
+            sendError(response, 401, "UNAUTHORIZED", "Invalid or expired token");
             return;
         }
-
-        filterChain.doFilter(request, response);
+        chain.doFilter(request, response);
     }
 
     private void sendError(HttpServletResponse response, int status, String code, String message) throws IOException {
         response.setStatus(status);
         response.setContentType("application/json");
-        Map<String, String> body = Map.of(
-                "error", code,
-                "message", message,
-                "code", code
-        );
-        response.getWriter().write(objectMapper.writeValueAsString(body));
+        response.getWriter().write(mapper.writeValueAsString(Map.of("error", code, "message", message, "code", code)));
     }
 }

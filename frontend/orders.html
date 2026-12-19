@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FoodDelivery | My orders</title><link rel="stylesheet" href="css/style.css"></head>
+<body><main class="narrow">
+  <h1>My orders</h1>
+  <form class="panel" action="order.html"><label>Find an order by id<input name="id" required></label><button>Open order</button></form>
+  <div id="history"></div>
+</main>
+<script src="js/api.js"></script>
+<script>
+  page("orders");
+  Promise.all([api("/api/v1/orders"), api("/api/v1/catalogue/restaurants")]).then(([orders, rs]) => {
+    $("#history").innerHTML = orders.map(o => `<div class="panel row">
+    <div><b>${h(rs.find(r => r.restaurantId === o.restaurantId)?.name || "Restaurant")}</b>
+    <div class="muted">${new Date(o.createdAt).toLocaleString()} · ${o.status}</div></div>
+    <a class="btn alt" href="order.html?id=${o.orderId}">Track order</a></div>`).join("") || "<p>No orders yet.</p>";
+  });
+</script>
+</body></html>

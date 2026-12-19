@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FoodDelivery | Admin</title><link rel="stylesheet" href="css/style.css"></head>
+<body><main>
+  <div class="row"><h1>Catalogue</h1><button id="newR">Add restaurant</button></div>
+  <div class="split">
+    <div id="restaurants" class="panel"></div>
+    <div class="panel"><div class="row"><h2 id="menuTitle">Pick a menu</h2><button id="newM" class="hidden">Add dish</button></div><div id="menu"></div></div>
+  </div>
+  <dialog id="dialog"><form method="dialog" id="form"><h2 id="formTitle"></h2><div id="fields"></div>
+    <button value="save">Save</button> <button value="cancel" class="alt" formnovalidate>Cancel</button></form></dialog>
+</main>
+<script src="js/api.js"></script>
+<script>
+  page("admin", true);
+  const BASE = "/api/v1/catalogue";
+  let restaurants = [], menu = [], current;
+
+  const row = (type, id, name, sub) => `<div class="item row"><div><b>${h(name)}</b><div class="muted">${h(sub)}</div></div><div>
+  ${type === "r" ? `<button data-a="menu" data-id="${id}">Menu</button>` : ""}
+  <button class="alt" data-a="${type}edit" data-id="${id}">Edit</button>
+  <button class="danger" data-a="${type}del" data-id="${id}">Delete</button></div></div>`;
+
+  async function load() {
+    restaurants = await api(BASE + "/restaurants");
+    $("#restaurants").innerHTML = restaurants.map(r => row("r", r.restaurantId, r.name, r.location)).join("") || "No restaurants yet.";
+  }
+  async function loadMenu() {
+    menu = await api(`${BASE}/restaurants/${current.restaurantId}/menu`);
+    $("#menuTitle").textContent = current.name;
+    $("#newM").classList.remove("hidden");
+    $("#menu").innerHTML = menu.map(m => row("m", m.itemId, m.name, price(m.priceCents))).join("") || "No dishes yet.";
+  }
+  function edit(title, fields, data, save) {
+    $("#formTitle").textContent = title;
+    $("#fields").innerHTML = fields.map(([k, label, type]) =>
+            `<label>${label}<input name="${k}" type="${type}" step="any" required value="${h(data[k])}"></label>`).join("");
+    const d = $("#dialog");
+    d.returnValue = "";
+    d.onclose = async () => {
+      if (d.returnValue !== "save") return;
+      const body = Object.fromEntries(new FormData($("#form")));
+      fields.filter(f => f[2] === "number").forEach(([k]) => body[k] = Number(body[k]));
+      await save(body);
+      toast("Saved.");
+    };
+    d.showModal();
+  }
+  function editRestaurant(r) {
+    edit(r ? "Edit restaurant" : "New restaurant",
+            [["name", "Name", "text"], ["location", "City", "text"], ["latitude", "Latitude", "number"], ["longitude", "Longitude", "number"]],
+            r || {}, async body => {
+              await api(BASE + "/restaurants" + (r ? "/" + r.restaurantId : ""), r ? "PUT" : "POST", body);
+              load();
+            });
+  }
+  function editDish(m) {
+    edit(m ? "Edit dish" : "New dish", [["name", "Name", "text"], ["priceCents", "Price in cents", "number"]], m || {}, async body => {
+      await api(BASE + "/menu-items" + (m ? "/" + m.itemId : ""), m ? "PUT" : "POST", { ...body, restaurantId: current.restaurantId });
+      loadMenu();
+    });
+  }
+  $("#newR").onclick = () => editRestaurant();
+  $("#newM").onclick = () => editDish();
+  $("main").addEventListener("click", async e => {
+    const { a, id } = e.target.dataset;
+    if (!a) return;
+    const r = restaurants.find(x => x.restaurantId === id), m = menu.find(x => x.itemId === id);
+    if (a === "menu") { current = r; loadMenu(); }
+    if (a === "redit") editRestaurant(r);
+    if (a === "medit") editDish(m);
+    if (a === "rdel" && confirm("Delete this restaurant?")) { await api(`${BASE}/restaurants/${id}`, "DELETE"); location.reload(); }
+    if (a === "mdel" && confirm("Delete this dish?")) { await api(`${BASE}/menu-items/${id}`, "DELETE"); loadMenu(); }
+  });
+  load();
+</script></body></html>

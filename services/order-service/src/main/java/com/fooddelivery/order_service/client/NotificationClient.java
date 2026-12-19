@@ -16,7 +16,7 @@ public class NotificationClient {
 
     private static final Logger log = LoggerFactory.getLogger(NotificationClient.class);
 
-    record NotificationRequest(UUID customerId, UUID orderId, String status, String message) {
+    record NotificationRequest(UUID recipientId, String channel, String message) {
     }
 
     private final RestClient client;
@@ -32,7 +32,7 @@ public class NotificationClient {
     public void notifyStatus(CustomerOrder order, String message) {
         try {
             client.post().uri("/api/v1/notifications")
-                    .body(new NotificationRequest(order.getCustomerId(), order.getId(), order.getStatus().name(), message))
+                    .body(new NotificationRequest(order.getCustomerId(), "PUSH", message))
                     .retrieve().toBodilessEntity();
         } catch (Exception e) {
             log.warn("Notification failed for order {} ({}): {}", order.getId(), order.getStatus(), e.toString());

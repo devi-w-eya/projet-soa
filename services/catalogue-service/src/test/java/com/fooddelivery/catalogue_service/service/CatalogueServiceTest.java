@@ -6,6 +6,7 @@ import com.fooddelivery.catalogue_service.repository.MenuItemRepository;
 import com.fooddelivery.catalogue_service.repository.RestaurantRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import java.util.UUID;
 
 import java.util.List;
 
@@ -26,6 +27,7 @@ class CatalogueServiceTest {
     private RestaurantRepository restaurantRepository;
     private MenuItemRepository menuItemRepository;
     private CatalogueService catalogueService;
+    private static final UUID ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
 
     @BeforeEach
     void setUp() {
@@ -58,10 +60,10 @@ class CatalogueServiceTest {
 
     @Test
     void getMenuForRestaurant_returnsItemsForThatRestaurant() {
-        when(menuItemRepository.findByRestaurantId(1L))
-                .thenReturn(List.of(new MenuItem("Margherita", 1200, 1L)));
+        when(menuItemRepository.findByRestaurantId(ID))
+                .thenReturn(List.of(new MenuItem("Margherita", 1200, ID)));
 
-        List<MenuItem> result = catalogueService.getMenuForRestaurant(1L);
+        List<MenuItem> result = catalogueService.getMenuForRestaurant(ID);
 
         assertEquals(1, result.size());
         assertEquals("Margherita", result.get(0).getName());
@@ -69,9 +71,9 @@ class CatalogueServiceTest {
 
     @Test
     void deleteRestaurant_returnsFalseForUnknownId() {
-        when(restaurantRepository.existsById(99L)).thenReturn(false);
+        when(restaurantRepository.existsById(ID)).thenReturn(false);
 
-        boolean result = catalogueService.deleteRestaurant(99L);
+        boolean result = catalogueService.deleteRestaurant(ID);
 
         assertFalse(result);
         verify(restaurantRepository, never()).deleteById(any());
@@ -79,11 +81,11 @@ class CatalogueServiceTest {
 
     @Test
     void deleteRestaurant_deletesWhenIdExists() {
-        when(restaurantRepository.existsById(1L)).thenReturn(true);
+        when(restaurantRepository.existsById(ID)).thenReturn(true);
 
-        boolean result = catalogueService.deleteRestaurant(1L);
+        boolean result = catalogueService.deleteRestaurant(ID);
 
         assertTrue(result);
-        verify(restaurantRepository).deleteById(1L);
+        verify(restaurantRepository).deleteById(ID);
     }
 }

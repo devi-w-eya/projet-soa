@@ -34,6 +34,18 @@ public class InventoryService {
         add(BURGER_HOUSE, "Burger House", List.of(
                 new StockItem(BURGER, "Classic Burger", 1000, 30),
                 new StockItem(FRIES, "Fries", 400, 100)));
+        add("33333333-3333-3333-3333-333333333333", "Sushi Spot", List.of(
+                new StockItem("cccccccc-0000-0000-0000-000000000001", "California Roll", 1800, 30),
+                new StockItem("cccccccc-0000-0000-0000-000000000002", "Salmon Maki", 1600, 30)));
+        add("44444444-4444-4444-4444-444444444444", "Dar Tounsi", List.of(
+                new StockItem("dddddddd-0000-0000-0000-000000000001", "Couscous", 1400, 30),
+                new StockItem("dddddddd-0000-0000-0000-000000000002", "Brik", 500, 60)));
+        add("55555555-5555-5555-5555-555555555555", "Green Bowl", List.of(
+                new StockItem("eeeeeeee-0000-0000-0000-000000000001", "Caesar Salad", 1100, 30),
+                new StockItem("eeeeeeee-0000-0000-0000-000000000002", "Quinoa Bowl", 1300, 30)));
+        add("66666666-6666-6666-6666-666666666666", "Sweet Corner", List.of(
+                new StockItem("ffffffff-0000-0000-0000-000000000001", "Chocolate Crepe", 700, 40),
+                new StockItem("ffffffff-0000-0000-0000-000000000002", "Orange Juice", 450, 80)));
     }
 
     private void add(String id, String name, List<StockItem> items) {

@@ -25,7 +25,7 @@ public class NotificationRepository {
 
     public List<Notification> findByRecipientId(String recipientId) {
         return notifications.values().stream()
-                .filter(n -> n.getRecipientId().equals(recipientId))
+                .filter(n -> recipientId.equals(n.getRecipientId()))
                 .collect(Collectors.toList());
     }
 

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FoodDelivery | Order</title><link rel="stylesheet" href="css/style.css"></head>
+<body><main class="narrow">
+  <h1 id="title">Your order</h1>
+  <div class="panel"><div class="row"><span id="meta" class="muted"></span><span id="status" class="tag"></span></div>
+    <ol class="steps" id="steps"></ol></div>
+  <div class="panel"><h2>Live tracking</h2><svg class="map" id="map" viewBox="0 0 600 240"></svg>
+    <p class="muted" id="hint">Waiting for a driver.</p><button class="alt" id="follow">Follow driver</button></div>
+  <div class="panel"><h2>Payment</h2><p id="payInfo"></p>
+    <input id="amount" type="number" min="1" placeholder="Amount in cents" aria-label="Amount in cents">
+    <button id="pay">Pay by card</button> <button id="refund" class="danger hidden">Refund</button></div>
+  <div class="row" id="actions"></div>
+</main>
+<script src="js/api.js"></script>
+<script>
+  page("orders");
+  const id = encodeURIComponent(new URLSearchParams(location.search).get("id") || "");
+  const meta = store.get("orders", []).find(o => o.id === id);
+  const FLOW = ["PENDING", "CONFIRMED", "MATCHED", "PICKED_UP", "DELIVERED"];
+  const LABEL = ["Received", "Confirmed", "Driver found", "On the way", "Delivered"];
+  let following = false, followed = false, trail = [];
+
+  async function load() {
+    const o = await api("/api/v1/orders/" + id);
+    $("#title").textContent = meta?.name || "Your order";
+    $("#meta").textContent = `Driver: ${o.driverId || "not assigned"} · ETA: ${o.eta ?? "?"} min`;
+    $("#status").textContent = o.status.replace("_", " ");
+    $("#status").className = "tag " + o.status;
+    $("#steps").innerHTML = LABEL.map((l, i) => `<li class="${i <= FLOW.indexOf(o.status) ? "done" : ""}">${l}</li>`).join("");
+    const next = [];
+    if (session.role === "ADMIN" && o.status === "MATCHED") next.push(["PICKED_UP", "Mark picked up"]);
+    if (session.role === "ADMIN" && o.status === "PICKED_UP") next.push(["DELIVERED", "Mark delivered"]);
+    if (!["DELIVERED", "CANCELLED"].includes(o.status)) next.push(["CANCELLED", "Cancel order"]);
+    $("#actions").innerHTML = next.map(([s, l]) => `<button class="${s === "CANCELLED" ? "danger" : ""}" data-s="${s}">${l}</button>`).join("");
+    const active = ["MATCHED", "PICKED_UP"].includes(o.status);
+    $("#follow").disabled = !active || following;
+    if (active && !followed) follow();
+  }
+
+  function draw() {
+    const pts = meta ? [...trail, meta.dest] : trail;
+    if (!pts.length) return;
+    const range = k => { const v = pts.map(p => p[k]); return [Math.min(...v), Math.max(...v) - Math.min(...v) || .001]; };
+    const [x0, w] = range("longitude"), [y0, hh] = range("latitude");
+    const xy = p => [40 + (p.longitude - x0) / w * 520, 200 - (p.latitude - y0) / hh * 160];
+    const mark = (p, e) => `<text x="${xy(p)[0]}" y="${xy(p)[1]}" font-size="26" text-anchor="middle">${e}</text>`;
+    $("#map").innerHTML = `<polyline points="${trail.map(xy).join(" ")}" fill="none" stroke="#ff6b4a" stroke-width="3" stroke-dasharray="7 6"/>`
+            + (meta ? mark(meta.dest, "🏠") : "") + (trail.length ? mark(trail.at(-1), "🛵") : "");
+  }
+
+  // fetch plutôt qu'EventSource : la gateway exige l'en-tête Authorization
+  async function follow() {
+    if (following) return;
+    following = true;
+    $("#follow").disabled = true;
+    $("#hint").textContent = "Connecting to live tracking…";
+    try {
+      const res = await fetch(API_BASE + "/api/v1/orders/" + id + "/tracking", {
+        headers: { Authorization: "Bearer " + session.token, Accept: "text/event-stream" }
+      });
+      if (!res.ok) {
+        let msg = "Tracking failed (" + res.status + ")";
+        try { msg = (await res.json()).message || msg; } catch {}
+        throw new Error(msg);
+      }
+      $("#hint").textContent = "Live — receiving driver location.";
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop();
+        for (const l of lines) {
+          if (!l.startsWith("data:")) continue;
+          try { trail.push(JSON.parse(l.slice(5))); draw(); } catch {}
+        }
+      }
+      $("#hint").textContent = "Tracking update finished.";
+    } catch (e) {
+      $("#hint").textContent = "Tracking unavailable: " + e.message;
+    }
+    following = false;
+    $("#follow").disabled = false;
+  }
+
+  function showPayment(p) {
+    $("#payInfo").textContent = p ? "Payment " + p.status.toLowerCase() : "Not paid yet.";
+    $("#pay").classList.toggle("hidden", !!p);
+    $("#amount").classList.toggle("hidden", !!p);
+    $("#refund").classList.toggle("hidden", p?.status !== "SUCCEEDED");
+  }
+  const loadPayment = () => api("/api/v1/payments/" + id).then(showPayment)
+          .catch(e => e.status === 404 ? showPayment(null) : toast(e.message));
+
+  $("#amount").value = meta?.total || "";
+  $("#pay").onclick = async () => {
+    const amount = parseInt($("#amount").value, 10);
+    if (!(amount > 0)) return toast("Enter an amount in cents.");
+    await api("/api/v1/payments", "POST", { orderId: id, amount, method: "CARD" });
+    loadPayment();
+  };
+  $("#refund").onclick = async () => { await api(`/api/v1/payments/${id}/refund`, "POST"); loadPayment(); };
+  $("#follow").onclick = follow;
+  $("#actions").onclick = async e => {
+    const status = e.target.dataset.s;
+    if (!status || (status === "CANCELLED" && !confirm("Cancel this order?"))) return;
+    await api(`/api/v1/orders/${id}/status`, "PATCH", { status });
+    load();
+  };
+  load(); loadPayment(); setInterval(load, 5000);
+</script></body></html>

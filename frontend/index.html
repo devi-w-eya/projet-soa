@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FoodDelivery | Sign in</title><link rel="stylesheet" href="css/style.css"></head>
+<body><main style="max-width:500px">
+  <h1>🍔 FoodDelivery</h1>
+  <p class="muted">Choose your space to continue.</p>
+  <form id="form">
+    <div class="roles">
+      <label><input type="radio" name="role" value="CUSTOMER" checked><b>Client</b><br><span class="muted">Order and track meals</span></label>
+      <label><input type="radio" name="role" value="RESTAURANT"><b>Restaurant</b><br><span class="muted">Manage orders and menu</span></label>
+    </div>
+    <div class="panel">
+      <label id="nameBox" class="hidden">Full name<input id="fullName"></label>
+      <label>Email<input id="email" type="email" required></label>
+      <label>Password<input id="password" type="password" required></label>
+      <div class="row"><button id="submit">Log in</button><button type="button" class="alt" id="swap">Create an account</button></div>
+    </div>
+  </form>
+</main>
+<script src="js/api.js"></script>
+<script>
+  if (session) location.replace(home(session.role));
+  let register = false;
+  $("#swap").onclick = () => {
+    register = !register;
+    $("#nameBox").classList.toggle("hidden", !register);
+    $("#fullName").required = register;
+    $("#password").minLength = register ? 8 : 0;
+    $("#submit").textContent = register ? "Create account" : "Log in";
+    $("#swap").textContent = register ? "I have an account" : "Create an account";
+  };
+  $("#form").onsubmit = async e => {
+    e.preventDefault();
+    const role = $("[name=role]:checked").value;
+    const email = $("#email").value.trim(), password = $("#password").value;
+    if (register) await api("/api/v1/auth/register", "POST", { email, password, role, fullName: $("#fullName").value.trim() });
+    const { token } = await api("/api/v1/auth/login", "POST", { email, password });
+    const c = claims(token);
+    if (c.role !== role && c.role !== "ADMIN") return toast("This account belongs to the other space. Change your selection.");
+    store.set("session", { token, email, userId: c.sub, role: c.role });
+    location.href = home(c.role);
+  };
+</script></body></html>

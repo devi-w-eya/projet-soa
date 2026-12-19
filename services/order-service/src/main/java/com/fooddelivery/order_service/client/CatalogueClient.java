@@ -9,18 +9,16 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+
 @Component
 public class CatalogueClient {
-
     private static final Logger log = LoggerFactory.getLogger(CatalogueClient.class);
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record RestaurantView(UUID restaurantId, LocationDto location) {
-    }
+    record RestaurantView(UUID restaurantId, Double latitude, Double longitude, UUID ownerId) {}
 
     private final RestClient client;
     private final LocationDto fallback;
@@ -36,18 +34,27 @@ public class CatalogueClient {
         this.fallback = new LocationDto(defaultLat, defaultLon);
     }
 
+    private List<RestaurantView> restaurants() {
+        return client.get().uri("/api/v1/catalogue/restaurants").retrieve()
+                .body(new ParameterizedTypeReference<List<RestaurantView>>() {});
+    }
+
     public LocationDto restaurantLocation(UUID restaurantId) {
         try {
-            List<RestaurantView> all = client.get().uri("/api/v1/catalogue/restaurants").retrieve()
-                    .body(new ParameterizedTypeReference<List<RestaurantView>>() { });
-            if (all != null) {
-                return all.stream()
-                        .filter(r -> restaurantId.equals(r.restaurantId()) && r.location() != null)
-                        .map(RestaurantView::location).findFirst().orElse(fallback);
-            }
+            return restaurants().stream()
+                    .filter(r -> restaurantId.equals(r.restaurantId())
+                            && r.latitude() != null && r.longitude() != null)
+                    .map(r -> new LocationDto(r.latitude(), r.longitude()))
+                    .findFirst().orElse(fallback);
         } catch (Exception e) {
             log.warn("Catalogue lookup failed, using default restaurant location: {}", e.toString());
+            return fallback;
         }
-        return fallback;
+    }
+
+    public boolean isOwner(UUID restaurantId, UUID userId) {
+        List<RestaurantView> all = restaurants();
+        return all != null && all.stream()
+                .anyMatch(r -> restaurantId.equals(r.restaurantId()) && userId.equals(r.ownerId()));
     }
 }
