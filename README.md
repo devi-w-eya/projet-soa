@@ -2,6 +2,8 @@
 
 A food-delivery backend built as a **Service-Oriented Architecture / microservices** system for a university SOA project. It deliberately mixes three different service-to-service communication styles — **REST**, **SOAP**, and **gRPC** — across eight Spring Boot services, fronted by a gateway and a plain HTML/JS frontend.
 
+`Java 17` · `Spring Boot 3.3.5` · `Spring Cloud Gateway` · `Spring-WS` · `gRPC` · `PostgreSQL` · `Docker Compose`
+
 ## Table of contents
 
 - [Architecture](#architecture)
@@ -153,7 +155,7 @@ POS (SOAP + its REST adapter) and Matching (gRPC) are **internal-only** — Orde
 
 ## Known gaps
 
-- The SOAP/POS service has **no WS-Security** — documented as an intentional, time-constrained gap, since it's internal-only and never exposed to clients.
+- The SOAP/POS service has **no WS-Security** — it's internal-only and never exposed to clients today, but that's a real gap to close before it ever is.
 - No refresh tokens for auth — tokens last 24h, after which the user logs in again.
 
 ---
